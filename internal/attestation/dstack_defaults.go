@@ -35,6 +35,9 @@ var dstackMRTDAllow = map[string]struct{}{
 	"f06dfda6dce1cf904d4e2bab1dc370634cf95cefa2ceb2de2eee127c9382698090d7a4a13e14c536ec6c9c3c8fa87077": {},
 	// dstack-nvidia-0.5.11 (os_image_hash a6eafc...); 0.5.12 has the same MRTD
 	"df4d77c857de652bd0fafa343a2026b51071ee03773d076d283abf1a7d36ff91ffa279ee4a617ac664f7e2a2c8d5891b": {},
+	// dstack-nvidia-0.5.15 (os_image_hash 3bb7d2...), computed with the
+	// dstack-mr v0.5.15 MRTD method from ovmf.fd of the meta-dstack release
+	"e107136c99ae1745ab299e9462927890b7b1c984d5ef53fa5830584ad4246db663fdf96563b913e9e2471906b26f7aae": {},
 }
 
 // DstackBaseMeasurementPolicy returns a MeasurementPolicy with the shared

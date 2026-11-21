@@ -32,8 +32,13 @@ func TestDstackMRSEAMAllow(t *testing.T) {
 }
 
 func TestDstackMRTDAllow(t *testing.T) {
-	if len(dstackMRTDAllow) != 3 {
-		t.Errorf("dstackMRTDAllow has %d entries, want 3", len(dstackMRTDAllow))
+	if len(dstackMRTDAllow) != 4 {
+		t.Errorf("dstackMRTDAllow has %d entries, want 4", len(dstackMRTDAllow))
+	}
+	// MRTD of ovmf.fd in the dstack-nvidia-0.5.15 release.
+	const mrtd0515 = "e107136c99ae1745ab299e9462927890b7b1c984d5ef53fa5830584ad4246db663fdf96563b913e9e2471906b26f7aae"
+	if _, ok := DstackBaseMeasurementPolicy().MRTDAllow[mrtd0515]; !ok {
+		t.Error("dstack-nvidia-0.5.15 MRTD not in DstackBaseMeasurementPolicy")
 	}
 	for h := range dstackMRTDAllow {
 		b, err := hex.DecodeString(h)

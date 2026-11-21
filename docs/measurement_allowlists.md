@@ -245,10 +245,17 @@ dstack-mr measure
 | `b24d3b24e9e3c160...` | dstack-nvidia-0.5.4.1 |
 | `f06dfda6dce1cf90...` | dstack-nvidia-0.5.5 |
 | `df4d77c857de652b...` | dstack-nvidia-0.5.11 and 0.5.12 |
+| `e107136c99ae1745...` | dstack-nvidia-0.5.15 |
 
-For dstack-nvidia-0.5.12, RTMR1 and RTMR2 are not allowed until they are
-computed with `mk-image-mr` from meta-dstack on the release files: no
-published value exists for the nvidia image.
+The 0.5.15 value is the MRTD of `ovmf.fd` in the `dstack-nvidia-0.5.15.tar.gz`
+asset of the meta-dstack v0.5.15 release, computed with the MRTD method of
+`dstack-mr` v0.5.15 (single-pass page order, the default for QEMU 9 and
+later). The SHA-256 of the archive's `sha256sum.txt` is the release's
+`os_image_hash`, `3bb7d262416f47db...`.
+
+For dstack-nvidia-0.5.12 and 0.5.15, RTMR1 and RTMR2 are not allowed until
+they are computed with `mk-image-mr` from meta-dstack on the release files:
+no published value exists for the nvidia image.
 
 ### RTMR0 — Hardware Configuration
 
