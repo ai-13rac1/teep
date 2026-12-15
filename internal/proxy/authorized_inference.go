@@ -34,7 +34,8 @@ type authorizedRequest struct {
 type authorizedOutcome struct {
 	report                          *attestation.VerificationReport
 	status                          string
-	summary                         []slog.Attr // Completion summary: INFO for every request, also appended to failure warnings.
+	streamError                     *e2ee.StreamErrorEvent // the upstream's error event in a stream relayed without error
+	summary                         []slog.Attr            // Completion summary: INFO for every request, also appended to failure warnings.
 	trace                           *tlsct.InferenceAttempt
 	diagnostics                     []slog.Attr // Warning-only detail; caller cancellation moves it into summary.
 	attestDur, e2eeDur, upstreamDur time.Duration
@@ -47,6 +48,7 @@ type authorizedResponse struct {
 	blocked          *attestation.VerificationReport
 	relayDiagnostics []slog.Attr
 	retryReason      string
+	streamError      *e2ee.StreamErrorEvent
 }
 
 // A Phala Cloud stream that the client leaves after content reached it is
@@ -385,6 +387,9 @@ func (s *Server) inferAuthorized(ctx context.Context, w http.ResponseWriter, inp
 		s.confirmE2EE(input, value)
 	}
 	out.status = "ok"
+	if result.streamError != nil {
+		out.status, out.streamError = upstreamStreamErrorStatus, result.streamError
+	}
 	out.summary = append(out.summary, authorizationIdentityDiagnostics(value)...)
 	return out, nil
 }
@@ -497,6 +502,9 @@ func (s *Server) relayAuthorized(clientCtx, ctx context.Context, w http.Response
 		}
 	}
 	recordTokPerSec(s.stats.getModelStats(input.key.ProviderName(), input.key.Model()+"@"+input.key.Authority()), streamStats)
+	if err == nil {
+		result.streamError = streamStats.UpstreamError
+	}
 	if errors.Is(err, e2ee.ErrDecryptionFailed) {
 		invalidate("response_decryption")
 	}
@@ -557,9 +565,21 @@ func (s *Server) handleAuthorizedEndpoint(ctx context.Context, w http.ResponseWr
 			return out
 		}
 	} else {
-		s.stats.lastSuccessAt.Store(time.Now().UnixNano())
+		s.recordAuthorizedCompletion(ctx, input, &out)
 	}
 	return out
+}
+
+// recordAuthorizedCompletion records a request whose response teep relayed
+// without error. A stream that carried an upstream error event counts as an
+// error for the model, not as a success.
+func (s *Server) recordAuthorizedCompletion(ctx context.Context, input *authorizedRequest, out *authorizedOutcome) {
+	if out.streamError == nil {
+		s.stats.lastSuccessAt.Store(time.Now().UnixNano())
+		return
+	}
+	ms := s.stats.getModelStats(input.key.ProviderName(), input.key.Model()+"@"+input.key.Authority())
+	s.recordUpstreamStreamError(ctx, ms, input.path, input.provider.Name, input.key.Model(), out.streamError)
 }
 
 func copyAuthorizedHeaders(dst, src http.Header) {

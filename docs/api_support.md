@@ -8,6 +8,23 @@ share the parser, including LF, CRLF, CR, and an initial UTF-8 byte-order mark.
 NEAR and EHBP completion markers use the same parsing rules; trailing data
 still fails.
 
+An upstream that starts a stream with HTTP 200 can send an error object in a
+later data record (`data: {"error": ...}`). What teep does depends on the path:
+
+- Plaintext streams and Tinfoil EHBP streams: teep forwards the record
+  unchanged. The request completes with status `upstream_stream_error` and
+  counts in the error counters, and teep logs a warning with the error's type,
+  code and length, not its message. Teep invalidates no attestation, key or
+  E2EE cache for it. A record that is not a valid JSON object for teep's strict
+  parser, such as one with a duplicate member, is forwarded and not counted.
+- Field-level E2EE streams (NEAR, Venice, ACI): teep refuses the record before
+  decryption (`DecryptSSEChunk`). The client receives `stream response
+  processing failed`, and the request ends as a relay failure, not as
+  `upstream_stream_error`.
+- Chutes E2EE streams, E2EE non-streaming chat responses that teep reassembles
+  from a stream, and plaintext non-streaming responses with HTTP 200 and an
+  error body are not checked for this record.
+
 ## Endpoint Surface
 
 TEE Proof (teep) exposes two endpoint categories:

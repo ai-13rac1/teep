@@ -2073,6 +2073,13 @@ func (s *Server) endpointHandler(ep *endpointConfig, observe func(*attestation.V
 		if ar.E2EEActive && !rr.e2eeUnconfirmed {
 			s.markReportE2EEUsable(providerModelKey{prov.Name, cacheModelFor(ctx, upstreamModel)}, ar.Publication, ar.Report)
 		}
+		// E2EE worked for this response, so the report stays usable; an
+		// upstream error event does not change that.
+		if rr.streamError != nil {
+			status = upstreamStreamErrorStatus
+			s.recordUpstreamStreamError(ctx, ms, ep.name, prov.Name, upstreamModel, rr.streamError)
+			return
+		}
 		s.stats.lastSuccessAt.Store(time.Now().UnixNano())
 		status = "ok"
 	}
@@ -2086,6 +2093,9 @@ type relayResult struct {
 	// e2eeUnconfirmed is true when the relay succeeded but decrypted no
 	// field that proves E2EE (SEE: e2eeConfirmed).
 	e2eeUnconfirmed bool
+	// streamError is the first error event that the upstream sent in a
+	// stream that the relay forwarded without error; nil when it sent none.
+	streamError *e2ee.StreamErrorEvent
 }
 
 // e2eeConfirmed reports whether a relayed response shows that E2EE worked.
@@ -2255,6 +2265,7 @@ func (s *Server) relayWithRetry(
 		if relayErr == nil {
 			// Relay succeeded.
 			result.e2eeUnconfirmed = !e2eeConfirmed(session)
+			result.streamError = ss.UpstreamError
 			break
 		}
 
@@ -2748,6 +2759,24 @@ func (s *Server) logInferenceBlock(
 		return
 	}
 	slog.WarnContext(ctx, "inference blocked", attrs...)
+}
+
+// upstreamStreamErrorStatus is the completion status of a request whose
+// upstream started a stream with HTTP 200 and then sent an error event. The
+// relay forwarded the event to the client unchanged. It is not a transport,
+// attestation or E2EE failure, and teep invalidates no cache for it.
+const upstreamStreamErrorStatus = "upstream_stream_error"
+
+// recordUpstreamStreamError counts an error event that the upstream sent in
+// a stream as an error, in total and for ms, and logs it. It logs the
+// error's type, code and length, not its message, which can repeat
+// inference data.
+func (s *Server) recordUpstreamStreamError(ctx context.Context, ms *modelStats, endpoint, providerName, model string, ev *e2ee.StreamErrorEvent) {
+	s.stats.errors.Add(1)
+	ms.errors.Add(1)
+	slog.WarnContext(ctx, "upstream sent an error event in the response stream",
+		"endpoint", endpoint, "provider", providerName, "model", model,
+		"error_type", ev.Type, "error_code", ev.Code, "error_bytes", ev.Bytes)
 }
 
 func (s *Server) logUpstreamStatus(ctx context.Context, providerName, model, path string, statusCode int) {

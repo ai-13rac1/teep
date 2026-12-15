@@ -38,6 +38,10 @@ type StreamStats struct {
 	LastChunkAt   time.Time     // last processed data chunk, not confirmed client delivery
 	EndMarkerSeen bool          // received [DONE], even if completion validation fails
 	Forwarded     int           // upstream lines other than blank separators written downstream
+	// UpstreamError is the first error event that the upstream sent in a
+	// data record; nil when it sent none. RelayStream forwards the event
+	// unchanged and returns no error for it.
+	UpstreamError *StreamErrorEvent
 }
 
 // EffectiveTokens returns Tokens if available (from usage), else Chunks.
@@ -1491,7 +1495,7 @@ func RelayStream(ctx context.Context, w http.ResponseWriter, body io.Reader, ses
 				return true
 			}
 		}
-		done, written, derr := relaySSELine(ctx, w, flusher, line, session, endpoint)
+		done, payload, derr := relaySSELine(ctx, w, flusher, line, session, endpoint)
 		if derr != nil {
 			decryptErr = derr
 		} else if line != "" {
@@ -1499,8 +1503,13 @@ func RelayStream(ctx context.Context, w http.ResponseWriter, body io.Reader, ses
 		}
 		if !done {
 			if data, ok := SSEData(line); ok && data != "[DONE]" {
+				// An error record is a data record that teep relayed, so it
+				// counts as a chunk, as before.
 				stats.recordChunk(data, &firstChunk)
-				notifyChunk(ctx, written)
+				notifyChunk(ctx, len(payload))
+				if stats.UpstreamError == nil {
+					stats.UpstreamError = streamErrorEvent(payload)
+				}
 			}
 		}
 		return done
@@ -1526,44 +1535,45 @@ func RelayStream(ctx context.Context, w http.ResponseWriter, body io.Reader, ses
 }
 
 // relaySSELine writes one SSE line, decrypting its payload when required.
-// done ends the stream; written counts plaintext payload bytes. Any processing
-// error is terminal, and cryptographic failures also wrap ErrDecryptionFailed.
-// The endpoint identifies the proxy route kind; only EndpointChat is supported.
-func relaySSELine(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, line string, session Decryptor, endpoint EndpointType) (done bool, written int, err error) {
+// done ends the stream; payload is the plaintext data payload that it wrote.
+// Any processing error is terminal, and cryptographic failures also wrap
+// ErrDecryptionFailed. The endpoint identifies the proxy route kind; only
+// EndpointChat is supported.
+func relaySSELine(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, line string, session Decryptor, endpoint EndpointType) (done bool, payload string, err error) {
 	if err := CheckSSEEvent(line); err != nil {
 		WriteSSEError(w, flusher, "upstream stream failed")
-		return true, 0, fmt.Errorf("%w: %w", ErrRelayFailed, err)
+		return true, "", fmt.Errorf("%w: %w", ErrRelayFailed, err)
 	}
 
 	data, isData := SSEData(line)
 	if !isData {
 		fmt.Fprintf(w, "%s\n", line)
 		flusher.Flush()
-		return false, 0, nil
+		return false, "", nil
 	}
 
 	if data == "[DONE]" {
 		fmt.Fprintf(w, "data: [DONE]\n\n")
 		flusher.Flush()
-		return true, 0, nil
+		return true, "", nil
 	}
 
 	if session == nil {
 		fmt.Fprintf(w, "data: %s\n\n", data)
 		flusher.Flush()
-		return false, len(data), nil
+		return false, data, nil
 	}
 
 	decrypted, err := DecryptSSEChunk(data, session, endpoint)
 	if err != nil {
 		slog.ErrorContext(ctx, "SSE response processing failed", "err", err)
 		WriteSSEError(w, flusher, "stream response processing failed")
-		return true, 0, fmt.Errorf("%w: %w", ErrRelayFailed, err)
+		return true, "", fmt.Errorf("%w: %w", ErrRelayFailed, err)
 	}
 
 	fmt.Fprintf(w, "data: %s\n\n", decrypted)
 	flusher.Flush()
-	return false, len(decrypted), nil
+	return false, decrypted, nil
 }
 
 // RelayReassembledNonStream reads an SSE stream from the E2EE upstream,
